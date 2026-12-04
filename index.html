@@ -5,7 +5,7 @@
 <style>body{margin:0;font-family:system-ui}#panel{position:fixed;left:10px;right:10px;bottom:10px;z-index:20;background:#fffef3;padding:14px;border-radius:14px}button{padding:12px;margin:4px;font:inherit}progress{width:160px}#message{min-height:1.5em}</style>
 </head><body>
 <section id="panel" aria-label="ดูแลแมว"><strong id="cat-name"></strong>
-<p id="tracking">กำลังเตรียมกล้องและ Marker</p><p id="model-status">ใช้กล่องทดสอบก่อนนำโมเดลมาใส่</p>
+<p id="tracking">กำลังเตรียมกล้องและ Marker</p><p id="model-status">กำลังเตรียมโมเดลแมว</p>
 <label>ความอิ่ม <progress id="hunger-bar" max="100" value="50"></progress> <span id="hunger-text">50/100</span></label>
 <p id="message" aria-live="polite"></p>
 <button id="greet" type="button" disabled>ทักทาย</button><button id="feed" type="button" disabled>ให้อาหาร</button><button id="play" type="button" disabled>เล่นด้วย</button><button id="reset" type="button">เริ่มใหม่</button>
@@ -15,6 +15,6 @@
 <!-- แยก wrapper ที่เคลื่อนไหวออกจาก scale ของโมเดล -->
 <a-entity id="pet-motion" animation__hop="property:position;from:0 0 0;to:0 0.3 0;dur:250;dir:alternate;loop:2;autoplay:false;startEvents:pet-hop">
 <a-box id="placeholder" color="#f4a340" position="0 0.3 0" scale="0.6 0.6 0.6"></a-box>
-<!-- TODO: เพิ่ม entity id="cat-model" gltf-model="url(assets/cute-cat.glb)" แล้วปรับ scale/rotation เอง เมื่อโหลดสำเร็จระบบซ่อนกล่องให้ -->
+<a-entity id="cat-model" gltf-model="url(assets/cute-cat-animated.glb)" rotation="0 180 0"></a-entity>
 </a-entity></a-marker><a-entity camera></a-entity></a-scene>
 <script src="app.js"></script></body></html>
