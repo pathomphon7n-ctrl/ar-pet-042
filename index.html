@@ -1,20 +1,222 @@
-<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>แมว AR เลี้ยงได้</title>
-<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ar-js-org/ar.js@3.4.8/aframe/build/aframe-ar.js"></script>
-<style>body{margin:0;font-family:system-ui}#panel{position:fixed;left:10px;right:10px;bottom:10px;z-index:20;background:#fffef3;padding:14px;border-radius:14px}button{padding:12px;margin:4px;font:inherit}progress{width:160px}#message{min-height:1.5em}</style>
-</head><body>
-<section id="panel" aria-label="ดูแลแมว"><strong id="cat-name"></strong>
-<p id="tracking">กำลังเตรียมกล้องและ Marker</p><p id="model-status">กำลังเตรียมโมเดลแมว</p>
-<label>ความอิ่ม <progress id="hunger-bar" max="100" value="50"></progress> <span id="hunger-text">50/100</span></label>
-<p id="message" aria-live="polite"></p>
-<button id="greet" type="button" disabled>ทักทาย</button><button id="feed" type="button" disabled>ให้อาหาร</button><button id="play" type="button" disabled>เล่นด้วย</button><button id="reset" type="button">เริ่มใหม่</button>
-</section>
-<a-scene embedded arjs="sourceType:webcam;cameraParametersUrl:data/camera_para.dat;debugUIEnabled:false" vr-mode-ui="enabled:false">
-<a-marker id="hiro" type="pattern" url="data/patt.hiro">
-<!-- แยก wrapper ที่เคลื่อนไหวออกจาก scale ของโมเดล -->
-<a-entity id="pet-motion" animation__hop="property:position;from:0 0 0;to:0 0.3 0;dur:250;dir:alternate;loop:2;autoplay:false;startEvents:pet-hop">
-<a-box id="placeholder" color="#f4a340" position="0 0.3 0" scale="0.6 0.6 0.6"></a-box>
-<a-entity id="cat-model" gltf-model="url(assets/cute-cat-animated.glb)" rotation="0 180 0"></a-entity>
-</a-entity></a-marker><a-entity camera></a-entity></a-scene>
-<script src="app.js"></script></body></html>
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>แมว AR ของฉัน · 0214381 Lab 5</title>
+  <!-- ห้ามแก้ 3 บรรทัดนี้: A-Frame 1.5.0 · MindAR 1.2.5 (Image Tracking) · aframe-extras 7.2.0 (ใช้ animation-mixer เล่นแอนิเมชันใน GLB) -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/aframe-extras@7.2.0/dist/aframe-extras.loaders.min.js"></script>
+
+  <script>
+    /* ===== ส่วนนี้ไม่ต้องแก้ · component "tap-action" = สิ่งที่เกิดขึ้นเมื่อผู้ใช้แตะโมเดล =====
+       ใช้ใน HTML แบบนี้:  tap-action="clip: jump; sound: #meow; caption: ข้อความ"
+       1) เล่นคลิปแอนิเมชัน (clip) 1 รอบ แล้วกลับไปเล่นคลิปเดิม (idle)
+       2) เล่นเสียง (sound) และแสดงคำบรรยาย (caption) บนจอ สำหรับผู้ที่ปิดเสียงหรือได้ยินไม่ชัด
+       3) ถ้าโมเดลไม่มีคลิปชื่อนั้น จะเด้งขยายแทน ผู้ใช้จึงยังเห็นว่าแตะแล้ว "มีอะไรเกิดขึ้น" */
+    AFRAME.registerComponent('tap-action', {
+      schema: {
+        clip:    { default: '' },      // ชื่อคลิปที่จะเล่นเมื่อแตะ เช่น jump
+        sound:   { default: '' },      // id ของ <audio> เช่น #meow
+        caption: { default: '' }       // คำบรรยายเสียง (ภาษาไทยได้ เพราะแสดงเป็น HTML)
+      },
+      init: function () {
+        this.count = 0;
+        this.model = this.el.querySelector('a-gltf-model, [gltf-model]') || this.el;
+        this.clips = [];
+        this.model.addEventListener('model-loaded', e => {
+          this.clips = (e.detail.model.animations || []).map(a => a.name);
+          window.LAB.modelInfo(e.detail.model, this.clips);
+        });
+        this.el.addEventListener('click', () => this.act());
+      },
+      act: function () {
+        const d = this.data, model = this.model;
+        if (!window.LAB.tryPlay()) return;
+        this.count++;
+        window.LAB.tapped(this.count);
+
+        // 1) แอนิเมชัน
+        const mixer = model.getAttribute('animation-mixer');
+        if (d.clip && this.clips.includes(d.clip) && mixer) {
+          const idle = this.idleClip || (this.idleClip = mixer.clip);
+          // เริ่มคลิปใหม่จากเฟรมแรกทุกครั้ง (แตะซ้ำก็เล่นซ้ำได้)
+          const mc = model.components['animation-mixer'];
+          const clip = mc.model.animations.find(a => a.name === d.clip);
+          mc.mixer.clipAction(clip, mc.model).reset();
+          model.setAttribute('animation-mixer', { clip: d.clip, loop: 'once', clampWhenFinished: false, crossFadeDuration: 0.15 });
+          model.addEventListener('animation-finished', () => {
+            model.setAttribute('animation-mixer', { clip: idle, loop: 'repeat', crossFadeDuration: 0.3 });
+          }, { once: true });
+        } else {
+          model.removeAttribute('animation__tap');
+          model.setAttribute('animation__tap', { property: 'scale', dir: 'alternate', loop: 2, dur: 160,
+            from: AFRAME.utils.coordinates.stringify(model.getAttribute('scale')), to: AFRAME.utils.coordinates.stringify(
+              Object.fromEntries(Object.entries(model.getAttribute('scale')).map(([k, v]) => [k, v * 1.2]))) });
+        }
+
+        // 2) เสียง + 3) คำบรรยาย
+        if (d.sound && window.LAB.soundOn) {
+          const a = document.querySelector(d.sound);
+          if (a) { a.currentTime = 0; a.play().catch(() => {}); }
+        }
+        if (d.caption) window.LAB.caption(d.caption);
+      }
+    });
+  </script>
+
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
+                 font-family: 'Kanit', system-ui, sans-serif; }
+    #hud { position: fixed; top: 10px; left: 10px; right: 10px; z-index: 10;
+           background: rgba(42,27,92,.85); color: #fff; border-radius: 12px;
+           padding: 10px 12px; font-size: 15px; line-height: 1.5; }
+    #hud b { color: #FFCE54; }
+    #cc { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 10;
+          max-width: 88%; background: rgba(0,0,0,.78); color: #fff; font-size: 20px;
+          padding: 8px 14px; border-radius: 10px; text-align: center; display: none; }
+    .bar { position: fixed; left: 0; right: 0; bottom: 16px; z-index: 10;
+           display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 0 8px; }
+    .bar button { border: 0; border-radius: 999px; padding: 10px 14px; font-size: 15px; font-family: inherit;
+                  background: rgba(255,255,255,.9); color: #2A1B5C; }
+    .bar button.on { background: #5A3EBD; color: #fff; }
+    #debug { position: fixed; left: 10px; right: 10px; top: 92px; z-index: 10; display: none;
+             background: rgba(255,255,255,.92); color: #2A1B5C; border-radius: 10px;
+             padding: 8px 10px; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+    #panel { position: fixed; top: 10px; left: 10px; right: 10px; z-index: 10; pointer-events: none; }
+    #hud { position: static; }
+    .meter { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 14px; }
+    .meter progress { flex: 1; min-width: 0; height: 8px; accent-color: #FFCE54; }
+    #hunger-text { font-variant-numeric: tabular-nums; }
+    #message { margin: 7px 0 0; }
+    #tracking b { color: #FFCE54; }
+    .bar { bottom: 16px; }
+    .bar button:disabled { opacity: .5; cursor: default; }
+    .bar button:focus-visible { outline: 2px solid #FFCE54; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <!-- ⑥ แก้ได้: ข้อความแนะนำผู้ใช้ (UI) · เขียนภาษาไทยได้ -->
+  <section id="panel" aria-label="ดูแลแมว">
+    <div id="hud" data-scan="📷 ส่องกล้องไปที่ <b>การ์ดแมว</b> ให้เห็นทั้งใบ"
+         data-found="เจอการ์ดแล้ว! <b>แตะที่แมว</b> เพื่อเล่นกับมัน">
+      <div id="tracking">กำลังเปิดกล้อง… (กด "อนุญาต" ถ้าเบราว์เซอร์ถาม)</div>
+      <label class="meter">ความอิ่ม <progress id="hunger-bar" max="100" value="50"></progress> <span id="hunger-text">50/100</span></label>
+      <p id="message" aria-live="polite"></p>
+    </div>
+  </section>
+  <div id="cc" role="status" aria-live="polite"></div>
+  <div id="debug"></div>
+
+  <!-- ① แก้ได้: imageTargetSrc = ไฟล์ .mind ของการ์ดเป้าหมาย (สร้างจาก MindAR Compiler ดู README)
+       filterMinCF / filterBeta ลดอาการโมเดลสั่น · ลองเพิ่ม/ลดแล้วจดผลในใบงานตอนที่ 3 -->
+  <a-scene mindar-image="imageTargetSrc: assets/cat-card.mind; filterMinCF: 0.0001; filterBeta: 0.001"
+           color-space="sRGB" renderer="alpha: true; colorManagement: true; physicallyCorrectLights: true"
+           vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+
+    <!-- ② แก้ได้: ไฟล์โมเดลและเสียง อยู่ในโฟลเดอร์ assets (ชื่อไฟล์ต้องตรงทุกตัวอักษร) -->
+    <a-assets>
+      <a-asset-item id="catModel" src="assets/cute-cat-animated.glb"></a-asset-item>
+      <audio id="meow" src="assets/meow.mp3" preload="auto"></audio>
+    </a-assets>
+
+    <!-- กล้อง + ตัวตรวจการแตะ: แตะได้เฉพาะวัตถุที่มี class="clickable" (ไม่ต้องแก้) -->
+    <a-camera position="0 0 0" look-controls="enabled: false"
+              cursor="fuse: false; rayOrigin: mouse" raycaster="far: 10000; objects: .clickable"></a-camera>
+
+    <a-light type="ambient" intensity="0.7"></a-light>
+    <a-light type="directional" intensity="1.2" position="0.5 1 1.5"></a-light>
+
+    <!-- targetIndex: 0 = รูปแรกในไฟล์ .mind · หน่วยในนี้ "ความกว้างของการ์ด = 1" จุด 0 0 0 คือกลางการ์ด -->
+    <a-entity id="target" mindar-image-target="targetIndex: 0">
+
+      <!-- ⑤ แก้ได้: สิ่งที่เกิดขึ้นเมื่อแตะ (clip = ชื่อคลิปแอนิเมชัน · sound = id เสียง · caption = คำบรรยาย) -->
+      <a-entity id="cat" tap-action="clip: jump; sound: #meow; caption: 🔊 เมี้ยว~ (แมวกระโดดหมุนตัวอย่างดีใจ)">
+
+        <!-- ③ แก้ได้: ตำแหน่ง/การหมุน/ขนาดของโมเดล
+             การ์ดตั้งหรือเปิดบนจอ → rotation="0 0 0" · การ์ดวางราบบนโต๊ะ → rotation="90 0 0" (ให้โมเดลยืนขึ้นจากการ์ด)
+             โมเดลใหญ่หรือเล็กเกิน → เปิดลิงก์ต่อท้าย ?debug ดูขนาดจริงและค่า scale ที่แนะนำ
+             ④ แก้ได้: animation-mixer="clip: ชื่อคลิปที่เล่นวนตลอด" (ดูชื่อคลิปจาก ?debug) -->
+        <a-gltf-model class="clickable" src="#catModel"
+                      position="0 -0.3 0" rotation="0 180 0" scale="1 1 1"
+                      animation-mixer="clip: walk; loop: repeat"></a-gltf-model>
+
+        <!-- พื้นที่แตะที่ใหญ่กว่าตัวแมว (มองไม่เห็น) ช่วยให้แตะโดนง่ายบนจอเล็ก · ปรับขนาดตามโมเดลของตัวเอง -->
+        <a-box class="clickable" position="0 0 0" width="0.8" height="0.8" depth="0.4"
+               material="opacity: 0; transparent: true"></a-box>
+      </a-entity>
+
+      <!-- ⑦ ท้าทาย: เพิ่มวัตถุชิ้นที่สองที่แตะได้ เช่น ปลา/ลูกบอล ใส่ class="clickable" และ tap-action ของตัวเอง
+      <a-entity tap-action="caption: 🐟 แมวได้ปลาแล้ว!">
+        <a-sphere class="clickable" radius="0.08" color="#3BC4B0" position="0.4 -0.25 0.1"></a-sphere>
+      </a-entity>
+      -->
+    </a-entity>
+  </a-scene>
+
+  <!-- แถบปุ่ม UI: เปิด/ปิดเสียง และคำบรรยาย (Accessibility) -->
+  <div class="bar">
+    <button id="greet" type="button" disabled>ทักทาย</button>
+    <button id="feed" type="button" disabled>ให้อาหาร</button>
+    <button id="play" type="button" disabled>เล่นด้วย</button>
+    <button id="reset" type="button">เริ่มใหม่</button>
+    <button id="btnSound" class="on">🔊 เสียง: เปิด</button>
+    <button id="btnCC" class="on">💬 คำบรรยาย: เปิด</button>
+  </div>
+
+  <script>
+    // ===== ส่วนนี้ไม่ต้องแก้ · จัดการ UI สถานะ คำบรรยาย และโหมด ?debug =====
+    const $ = s => document.querySelector(s);
+    const hud = $('#hud'), tracking = $('#tracking'), cc = $('#cc'), dbg = $('#debug');
+    const DEBUG = new URLSearchParams(location.search).has('debug');
+    let ccOn = true, ccTimer, taps = 0, found = false;
+
+    window.LAB = {
+      soundOn: true,
+      tapped(n) { taps = n; if (found) tracking.innerHTML = hud.dataset.found + ` · แตะแล้ว <b>${n}</b> ครั้ง`; },
+      caption(text) {
+        if (!ccOn) return;
+        cc.textContent = text; cc.style.display = 'block';
+        clearTimeout(ccTimer); ccTimer = setTimeout(() => cc.style.display = 'none', 2500);
+      },
+      // แสดงชื่อคลิปและขนาดจริงของโมเดล ใช้ตั้งค่า ④ และ ③
+      modelInfo(obj, clips) {
+        if (!DEBUG) return;
+        const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+        const s = obj.parent.getWorldScale(new THREE.Vector3()).x || 1;
+        const w = size.x / s, h = size.y / s, d = size.z / s, big = Math.max(w, h, d);
+        dbg.style.display = 'block';
+        dbg.textContent = `ชื่อคลิปในโมเดล: ${clips.length ? clips.join(', ') : '(ไม่มีแอนิเมชัน)'}\n` +
+          `ขนาดโมเดลจริง (กว้าง×สูง×ลึก): ${w.toFixed(2)} × ${h.toFixed(2)} × ${d.toFixed(2)}\n` +
+          `ถ้าอยากให้กว้างประมาณ 60% ของการ์ด ใช้ scale ≈ ${(0.6 / big).toFixed(3)}`;
+      }
+    };
+
+    // คำเตือนเรื่อง HTTPS: เบราว์เซอร์ไม่ยอมเปิดกล้องบนเว็บที่ไม่ปลอดภัย
+    if (!window.isSecureContext) tracking.innerHTML = '⚠️ ต้องเปิดผ่าน <b>https://</b> (เช่น GitHub Pages) กล้องจึงจะทำงาน';
+
+    const scene = $('a-scene'), target = $('#target');
+    scene.addEventListener('arReady', () => { tracking.innerHTML = hud.dataset.scan; });
+    scene.addEventListener('arError', () => { tracking.innerHTML = '⚠️ เปิดกล้องไม่ได้ · ตรวจว่าอนุญาตกล้องแล้ว และไม่มีแอปอื่นใช้กล้องอยู่'; });
+    target.addEventListener('targetFound', () => { found = true; LAB.tapped(taps); });
+    target.addEventListener('targetLost', () => {
+      found = false; tracking.innerHTML = hud.dataset.scan;
+      document.querySelectorAll('audio').forEach(a => a.pause());
+      cc.style.display = 'none';
+    });
+
+    $('#btnSound').addEventListener('click', e => {
+      LAB.soundOn = !LAB.soundOn; e.target.classList.toggle('on', LAB.soundOn);
+      e.target.textContent = LAB.soundOn ? '🔊 เสียง: เปิด' : '🔇 เสียง: ปิด';
+    });
+    $('#btnCC').addEventListener('click', e => {
+      ccOn = !ccOn; e.target.classList.toggle('on', ccOn);
+      e.target.textContent = ccOn ? '💬 คำบรรยาย: เปิด' : '💬 คำบรรยาย: ปิด';
+      if (!ccOn) cc.style.display = 'none';
+    });
+  </script>
+<script src="app.js"></script>
+</body>
+</html>
